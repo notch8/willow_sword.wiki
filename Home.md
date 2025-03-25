@@ -8,6 +8,15 @@ NOTE: This fork only supports a Valkyrized Hyrax implementation.
 
 Hyku 6 comes with WillowSword pre-installed and ready to use. All tenants can utilize WillowSword's SWORD V2 implementation for depositing and managing content, provided they have a valid API key. This document describes the SWORD V2 endpoints serviced by the willow_sword engine.
 
+## Authentication
+
+All requests require an API key to be included in the headers:
+
+```
+Api-key: example-key-12345
+```
+
+Failure to provide a valid API key will result in a 403 Forbidden response.
 
 ### API Key Generation
 
@@ -20,21 +29,10 @@ u.api_key = SecureRandom.uuid
 u.save!
 ```
 
-All endpoints require authentication via this API key passed in the request headers.
-
-## Authentication
-
-All requests require an API key to be included in the headers:
-
-```
-Api-key: example-key-12345
-```
-
-Failure to provide a valid API key will result in a 403 Forbidden response.
-
-
 ## Metadata Namespaces
+
 The following metadata namespaces are used in SWORD responses:
+
 | Prefix  | Namespace URI                           | Description                                                         |
 | :------ | :-------------------------------------- | :------------------------------------------------------------------ |
 | dc      | http://purl.org/dc/elements/1.1/        | Dublin Core (DC) elements for broad compatibility.                  |
@@ -44,7 +42,7 @@ The following metadata namespaces are used in SWORD responses:
 
 ### Dublin Core vs. Dublin Core Terms
 
-Dublin Core Terms (dcterms) is a superset of the original Dublin Core (dc) metadata standard.  While Hyrax/Hyku primarily uses DC Terms, the SWORD response also includes DC elements to support legacy clients that may only recognize the dc namespace whenever possible.
+Dublin Core Terms (dcterms) is a superset of the original Dublin Core (dc) metadata standard. While Hyrax/Hyku primarily uses DC Terms, the SWORD response also includes DC elements to support legacy clients that may only recognize the dc namespace whenever possible.
 
 For example:
 ```xml
@@ -105,7 +103,9 @@ Including both ensures that clients working with older metadata standards can st
   <dcterms:dateSubmitted>2025-02-03T23:30:24+00:00</dcterms:dateSubmitted>
 </feed>
 ```
+
 ## Admin Sets & Collections
+
 The service document will deliver `collection` elements representing both Admin Sets and Collections. The type child element will describe this with values of "AdminSet" and "Collection".
 
 Type | Description
@@ -129,6 +129,70 @@ Collection | Represents a Collection, created by end users to organize works.
 ## Base URL
 
 Replace `https://demo.hykucommons.org` with your instance's base URL in all examples.
+
+## Work Type & Admin Set Configuration
+
+### Setting the Work Type
+
+To specify a work type when creating a new work, add the `Hyrax-Work-Model` header to your request:
+
+```
+Hyrax-Work-Model: Etd
+```
+
+You can pass either the standard name (e.g., `Etd`) or the resource name (e.g., `EtdResource`). The system will prioritize creating the Valkyrie version (`EtdResource`) when available.
+
+If this header is not included, the system will default to `GenericWorkResource`.
+
+### Setting the Admin Set
+
+There are two ways to specify the Admin Set for a new work:
+
+1. **Via URL (Recommended)**: Include the Admin Set ID in the URL path:
+   ```
+   https://demo.hykucommons.org/sword/collections/{admin_set_id}/works/
+   ```
+
+   Example:
+   ```bash
+   curl --request POST \
+     --url https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ \
+     --header 'Hyrax-Work-Model: Etd' \
+     --header 'Api-key: example-key-12345' \
+     --data-binary @metadata.xml
+   ```
+
+2. **Via Metadata XML (not in spec with SWORD)**: Include the Admin Set ID in the metadata XML:
+   ```xml
+   <admin_set_id>e01455cb-9877-4c28-aa1c-012caa000642</admin_set_id>
+   ```
+
+If the Admin Set ID is not provided through either method, or if an invalid ID is used, the system will default to the Default Admin Set.
+
+If the desire is to deposit into the default admin set then instead of an id, the string `default` can simply be used.
+
+```bash
+--url https://demo.hykucommons.org/sword/collections/default/works/
+```
+
+**Note**: When depositing to a Collection (not an Admin Set), you should continue to use the collection ID in the metadata XML.
+
+## Response Format
+
+When creating a work, the response includes the work ID and file set IDs:
+
+```xml
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Molecular Mechanisms Controlling Immunity, Fertility, and Longevity</title>
+  <content rel="src" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9"/>
+  <link rel="edit" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9/file_sets"/>
+  <entry>
+    <content rel="src" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9/file_sets/c7426a7f-def1-481d-abf3-dcd54b5c9ef2"/>
+    <link rel="edit" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9/file_sets/c7426a7f-def1-481d-abf3-dcd54b5c9ef2"/>
+  </entry>
+  <!-- Additional file entries may be listed here -->
+</feed>
+```
 
 ## Endpoints
 
@@ -165,12 +229,13 @@ There are two methods to create a new work with metadata only:
 **Request:**
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/default/works \
+  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works \
   --header 'Content-Disposition: attachment; filename=metadata.xml' \
   --header 'Content-Type: application/xml' \
   --header 'In-Progress: false' \
   --header 'On-Behalf-Of: admin@example.com' \
   --header 'Packaging: application/atom+xml;type=entry' \
+  --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
   --data-binary @dc.xml
 ```
@@ -180,9 +245,10 @@ curl --request POST \
 **Request:**
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/default/works \
+  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works \
   --header 'In-Progress: false' \
   --header 'On-Behalf-Of: admin@example.com' \
+  --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
   -F metadata=@dc.xml
 ```
@@ -196,12 +262,13 @@ Several methods are available for adding works with associated files:
 **Request:**
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/default/works/ \
+  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
   --header 'Content-Disposition: attachment; filename=testPackage.zip' \
   --header 'Content-Type: application/zip' \
   --header 'In-Progress: false' \
   --header 'On-Behalf-Of: admin@example.com' \
   --header 'Packaging: http://purl.org/net/sword/package/BagIt' \
+  --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
   --data-binary @testPackage.zip
 ```
@@ -211,9 +278,10 @@ curl --request POST \
 **Request:**
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/default/works/ \
+  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
   --header 'In-Progress: false' \
   --header 'On-Behalf-Of: admin@example.com' \
+  --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
   -F metadata=@metadata.xml \
   -F payload=@testPackage.zip
@@ -224,9 +292,10 @@ curl --request POST \
 **Request:**
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/default/works/ \
+  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
   --header 'In-Progress: false' \
   --header 'On-Behalf-Of: admin@example.com' \
+  --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
   -F payload=@testPackage.zip
 ```
@@ -238,11 +307,12 @@ The API supports BagIt-formatted packages:
 **Request:**
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/default/works/ \
+  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
   --header 'Content-Disposition: attachment; filename=testPackage1InBagit.zip' \
   --header 'Content-MD5: example-md5-12345' \
   --header 'Content-Type: application/zip' \
   --header 'Packaging: http://purl.org/net/sword/package/BagIt' \
+  --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
   --data-binary @testPackageInBagit.zip
 ```
@@ -310,6 +380,7 @@ curl --request PUT \
   --header 'Api-key: example-key-12345' \
   --data-binary @dc.xml
 ```
+
 ## Testing
 
 A set of test files is available for validating your implementation:
@@ -339,9 +410,10 @@ A set of test files is available for validating your implementation:
   <lease_expiration_date>2024-05-31</lease_expiration_date>
   <visibility_after_lease>restricted</visibility_after_lease>
   <!-- if no admin set id is specified, it will fallback to the Default Admin Set -->
-  <admin_set_id>some-admin-set-id</admin_set_id> 
+  <admin_set_id>some-admin-set-id</admin_set_id>
 </metadata>
 ```
 
 ## Acknowledgments
+
 This implementation is based on Notch8's fork [notch8/willow_sword](https://github.com/notch8/willow_sword) of the original WillowSword gem created by Cottage Labs [CottageLabs/willow_sword](https://github.com/CottageLabs/willow_sword). The fork was necessary to modernize the gem for compatibility with Hyrax's Valkyrie resources, moving away from the previous ActiveFedora implementation.
