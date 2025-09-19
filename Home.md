@@ -416,4 +416,4 @@ A set of test files is available for validating your implementation:
 
 ## Acknowledgments
 
-This implementation is based on Notch8's fork [notch8/willow_sword](https://github.com/notch8/willow_sword) of the original WillowSword gem created by Cottage Labs [CottageLabs/willow_sword](https://github.com/CottageLabs/willow_sword). The fork was necessary to modernize the gem for compatibility with Hyrax's Valkyrie resources, moving away from the previous ActiveFedora implementation.
+This implementation is based on the original WillowSword gem created by Cottage Labs [CottageLabs/willow_sword](https://github.com/CottageLabs/willow_sword). The fork was necessary to modernize the gem for compatibility with Hyrax's Valkyrie resources, moving away from the previous ActiveFedora implementation.
