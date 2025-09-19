@@ -1,419 +1,872 @@
-Welcome to the Notch8's willow_sword fork wiki!  For the full documentation, please take a look at https://github.com/CottageLabs/willow_sword/wiki.  We will document changes here from the legacy gem.
+<html><head></head><body><h1>WillowSword - Comprehensive SWORD V2 API Documentation</h1>
+<p>Welcome to the Notch8 willow_sword fork wiki. This fork provides a modern SWORD V2 implementation for Hyrax/Hyku applications using Valkyrie resources.</p>
+<blockquote>
+<p><strong>Note</strong>: This fork only supports Valkyrized Hyrax implementations and has moved away from ActiveFedora support.</p>
+</blockquote>
+<h2>Table of Contents</h2>
+<ul>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#overview">Overview</a></li>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#installation">Installation</a></li>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#configuration">Configuration</a></li>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#authentication">Authentication</a></li>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#api-endpoints">API Endpoints</a></li>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#metadata-format">Metadata Format</a></li>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#error-handling">Error Handling</a></li>
+<li><a href="https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#testing">Testing</a></li>
+</ul>
+<h2>Overview</h2>
+<p>WillowSword is a Ruby on Rails engine that implements the SWORD V2 protocol for Hyrax/Hyku applications. It enables programmatic deposit and management of digital repository content through a standardized API.</p>
+<h3>Key Features</h3>
+<ul>
+<li>Full SWORD V2 protocol support</li>
+<li>Multiple packaging formats (SimpleZip, BagIt, Binary)</li>
+<li>Work type configuration via headers</li>
+<li>Admin Set and Collection management</li>
+<li>Comprehensive metadata support</li>
+<li>API key authentication</li>
+</ul>
+<h2>Installation</h2>
+<h3>Add to Gemfile</h3>
+<pre><code class="language-ruby">gem 'willow_sword', git: 'https://github.com/notch8/willow_sword.git'
+</code></pre>
+<h3>Bundle and Install</h3>
+<pre><code class="language-bash">$ bundle install
+$ bundle exec rails generate willow_sword:install
+</code></pre>
+<p>This will:</p>
+<ul>
+<li>Mount the engine routes at <code>/sword</code> and <code>/sword/v2</code></li>
+<li>Add API key migration for users</li>
+<li>Create configuration initializer</li>
+</ul>
+<h3>Database Migration</h3>
+<p>Run the generated migration to add API key support:</p>
+<pre><code class="language-bash">$ bundle exec rails db:migrate
+</code></pre>
+<h2>Configuration</h2>
+<p>Configure WillowSword in <code>config/initializers/willow_sword.rb</code>:</p>
+<pre><code class="language-ruby">WillowSword.setup do |config|
+  # Service document title
+  config.title = 'Hyrax Sword V2 server'
+  
+  # Default collection for deposits
+  config.default_collection = {
+    id: 'default', 
+    title: ['Default collection']
+  }
+  
+  # Supported model types
+  config.collection_models = ['Collection']
+  config.work_models = ['Work']
+  config.file_set_models = ['FileSet']
+  
+  # Security settings
+  config.allow_only_permitted_attributes = true
+  config.authorize_request = true
+  
+  # XML crosswalk mappings
+  config.xml_mapping_create = 'DC'
+  config.xml_mapping_read = 'DC'
+  
+  # Default work type when none specified
+  config.default_work_model = 'GenericWork'
+end
+</code></pre>
+<h2>Authentication</h2>
+<h3>API Key Generation</h3>
+<p>Generate API keys via Rails console:</p>
+<pre><code class="language-ruby">require 'securerandom'
+user = User.find_by_email('user@example.com')
+user.api_key = SecureRandom.uuid
+user.save!
+puts "API Key: #{user.api_key}"
+</code></pre>
+<h3>Using Authentication</h3>
+<p>Include the API key in request headers:</p>
+<pre><code class="language-bash">curl --header 'Api-key: your-api-key-here' \
+     https://your-instance.edu/sword/v2/service_document
+</code></pre>
+<h2>API Endpoints</h2>
+<h3>Base URLs</h3>
+<ul>
+<li>Legacy: <code>https://your-instance.edu/sword/</code></li>
+<li>V2: <code>https://your-instance.edu/sword/v2/</code></li>
+</ul>
+<h3>Service Discovery</h3>
+<h4>Get Service Document</h4>
+<p><strong>Endpoint</strong>: <code>GET /sword/v2/service_document</code></p>
+<p>Returns available collections and accepted package formats.</p>
+<pre><code class="language-bash">curl --request GET \
+  --url https://demo.hykucommons.org/sword/v2/service_document \
+  --header 'Api-key: example-key-12345'
+</code></pre>
+<p><strong>Response</strong>: XML document listing collections with their capabilities</p>
+<h3>Collection Operations</h3>
+<h4>List Collection Contents</h4>
+<p><strong>Endpoint</strong>: <code>GET /sword/v2/collections/{collection_id}</code></p>
+<pre><code class="language-bash">curl --request GET \
+  --url https://demo.hykucommons.org/sword/v2/collections/collection-123 \
+  --header 'Api-key: example-key-12345'
+</code></pre>
+<h3>Work Operations</h3>
+<h4>Create Work (Metadata Only)</h4>
+<p><strong>Endpoint</strong>: <code>POST /sword/v2/collections/{admin_set_id}/works</code></p>
+<p><strong>Headers</strong>:</p>
+<ul>
+<li><code>Hyrax-Work-Model</code>: Specify work type (e.g., <code>Etd</code>, <code>GenericWork</code>)</li>
+<li><code>On-Behalf-Of</code>: Deposit on behalf of another user</li>
+<li><code>In-Progress</code>: <code>true</code>/<code>false</code> - whether work is complete</li>
+</ul>
+<p><strong>Binary Method</strong>:</p>
+<pre><code class="language-bash">curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
+  --header 'Content-Disposition: attachment; filename=metadata.xml' \
+  --header 'Content-Type: application/xml' \
+  --header 'Packaging: application/atom+xml;type=entry' \
+  --header 'Hyrax-Work-Model: Etd' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @metadata.xml
+</code></pre>
+<p><strong>Form Data Method</strong>:</p>
+<pre><code class="language-bash">curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
+  --header 'Hyrax-Work-Model: Etd' \
+  --header 'Api-key: example-key-12345' \
+  -F metadata=@metadata.xml
+</code></pre>
+<h4>Create Work with Files</h4>
+<p><strong>SimpleZip Package</strong>:</p>
+<pre><code class="language-bash">curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
+  --header 'Content-Disposition: attachment; filename=package.zip' \
+  --header 'Content-Type: application/zip' \
+  --header 'Packaging: http://purl.org/net/sword/package/SimpleZip' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @package.zip
+</code></pre>
+<p><strong>BagIt Package</strong>:</p>
+<pre><code class="language-bash">curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
+  --header 'Content-Disposition: attachment; filename=bagit.zip' \
+  --header 'Content-Type: application/zip' \
+  --header 'Packaging: http://purl.org/net/sword/package/BagIt' \
+  --header 'Content-MD5: calculated-md5-hash' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @bagit.zip
+</code></pre>
+<p><strong>Separate Metadata and Payload</strong>:</p>
+<pre><code class="language-bash">curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
+  --header 'Api-key: example-key-12345' \
+  -F metadata=@metadata.xml \
+  -F payload=@files.zip
+</code></pre>
+<h4>Retrieve Work</h4>
+<p><strong>Endpoint</strong>: <code>GET /sword/v2/works/{work_id}</code></p>
+<pre><code class="language-bash">curl --request GET \
+  --url https://demo.hykucommons.org/sword/v2/works/work-123 \
+  --header 'Api-key: example-key-12345'
+</code></pre>
+<h4>Update Work Metadata</h4>
+<p><strong>Endpoint</strong>: <code>PUT /sword/v2/works/{work_id}</code></p>
+<pre><code class="language-bash">curl --request PUT \
+  --url https://demo.hykucommons.org/sword/v2/works/work-123 \
+  --header 'Content-Type: application/xml' \
+  --header 'Packaging: application/atom+xml;type=entry' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @updated_metadata.xml
+</code></pre>
+<h3>FileSet Operations</h3>
+<h4>Add File to Work</h4>
+<p><strong>Endpoint</strong>: <code>POST /sword/v2/works/{work_id}/file_sets</code></p>
+<pre><code class="language-bash">curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/works/work-123/file_sets \
+  --header 'Content-Disposition: attachment; filename=document.pdf' \
+  --header 'Content-Type: application/pdf' \
+  --header 'Content-MD5: calculated-md5-hash' \
+  --header 'Packaging: http://purl.org/net/sword/package/Binary' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @document.pdf
+</code></pre>
+<h4>Retrieve FileSet</h4>
+<p><strong>Endpoint</strong>: <code>GET /sword/v2/file_sets/{file_set_id}</code></p>
+<pre><code class="language-bash">curl --request GET \
+  --url https://demo.hykucommons.org/sword/v2/file_sets/file-set-123 \
+  --header 'Api-key: example-key-12345'
+</code></pre>
+<h4>Update FileSet Metadata</h4>
+<p><strong>Endpoint</strong>: <code>PUT /sword/v2/file_sets/{file_set_id}</code></p>
+<pre><code class="language-bash">curl --request PUT \
+  --url https://demo.hykucommons.org/sword/v2/file_sets/file-set-123 \
+  --header 'Content-Type: application/xml' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @file_metadata.xml
+</code></pre>
+<h2>Metadata Format</h2>
+<h3>Namespaces</h3>
 
-NOTE: This fork only supports a Valkyrized Hyrax implementation.
+Prefix | URI | Description
+-- | -- | --
+dc | http://purl.org/dc/elements/1.1/ | Dublin Core elements
+dcterms | http://purl.org/dc/terms/ | Dublin Core Terms
+h4cmeta | https://hykucommons.org/schema/metadata | Hyku-specific metadata
+h4csys | https://hykucommons.org/schema/system | System metadata
 
-# Hyku's SWORD V2 API Documentation
+
+<h3>Common Error Scenarios</h3>
+<p><strong>Invalid API Key</strong>:</p>
+<pre><code>HTTP/1.1 403 Forbidden
+</code></pre>
+<p><strong>Missing Required Metadata</strong>:</p>
+<pre><code class="language-xml">&lt;error&gt;
+  &lt;title&gt;Bad Request&lt;/title&gt;
+  &lt;summary&gt;Title is required&lt;/summary&gt;
+&lt;/error&gt;
+</code></pre>
+<p><strong>Invalid Work Type</strong>:</p>
+<pre><code class="language-xml">&lt;error&gt;
+  &lt;title&gt;Bad Request&lt;/title&gt;
+  &lt;summary&gt;Unknown work model: InvalidType&lt;/summary&gt;
+&lt;/error&gt;
+</code></pre>
+<h2>Testing</h2>
+<h3>Test Suite</h3>
+<p>Run the test suite:</p>
+<pre><code class="language-bash"># Unit tests
+bundle exec rspec
+
+# Request specs with Docker
+docker compose up -d
+bundle exec rspec spec/request/
+</code></pre>
+<h3>Test Files</h3>
+<p>Download test files for implementation validation:
+<a href="https://github.com/scientist-softserv/palni-palci/files/15228815/swordv2_test_files.zip">swordv2_test_files.zip</a></p>
+<h3>Manual Testing</h3>
+<p><strong>Test Service Document</strong>:</p>
+<pre><code class="language-bash">curl -i --header 'Api-key: test-key' \
+     https://localhost:3000/sword/v2/service_document
+</code></pre>
+<p><strong>Test Simple Deposit</strong>:</p>
+<pre><code class="language-bash">curl -i --request POST \
+     --header 'Api-key: test-key' \
+     --header 'Content-Type: application/xml' \
+     -F metadata=@test_metadata.xml \
+     https://localhost:3000/sword/v2/collections/default/works
+</code></pre>
+<h2>Troubleshooting</h2>
+<h3>Platform Errors</h3>
+<p>If encountering platform errors with Docker:</p>
+<pre><code class="language-yaml">services:
+  web:
+    platform: linux/amd64
+</code></pre>
+<h3>Debugging API Calls</h3>
+<p>Enable verbose output:</p>
+<pre><code class="language-bash">curl -v --header 'Api-key: test-key' ...
+</code></pre>
+<h3>Rails Console Access</h3>
+<p>Inspect works and collections:</p>
+<pre><code class="language-ruby"># Find work
+work = Hyrax.query_service.find_by(id: 'work-123')
+
+# Check admin set
+admin_set = Hyrax.query_service.find_by(id: work.admin_set_id)
+
+# List file sets
+file_sets = work.member_ids.map { |id| Hyrax.query_service.find_by(id: id) }
+</code></pre>
+<h2>Migration from ActiveFedora</h2>
+<p>This fork requires Valkyrie resources. Key changes:</p>
+<ol>
+<li><strong>Resource Classes</strong>: Use <code>MonographResource</code> instead of <code>Monograph</code></li>
+<li><strong>Queries</strong>: Use <code>Hyrax.query_service</code> instead of ActiveFedora queries</li>
+<li><strong>Persistence</strong>: Use <code>Hyrax.persister</code> for saving</li>
+<li><strong>Indexing</strong>: Use <code>Hyrax.index_adapter</code> for Solr updates</li>
+</ol>
+<h2>Support</h2>
+<ul>
+<li><strong>GitHub Issues</strong>: https://github.com/notch8/willow_sword/issues</li>
+<li><strong>Original Documentation</strong>: https://github.com/CottageLabs/willow_sword/wiki</li>
+</ul>
+<h2>License</h2>
+<p>This gem is available as open source under the terms of the <a href="http://opensource.org/licenses/MIT">MIT License</a>.</p>
+<h2>Acknowledgments</h2>
+<p>Based on the original WillowSword gem by Cottage Labs. This fork modernizes the gem for Valkyrie-based Hyrax implementations.</p></body></html># WillowSword - Comprehensive SWORD V2 API Documentation
+
+Welcome to the Notch8 willow_sword fork wiki. This fork provides a modern SWORD V2 implementation for Hyrax/Hyku applications using Valkyrie resources.
+
+> **Note**: This fork only supports Valkyrized Hyrax implementations and has moved away from ActiveFedora support.
+
+## Table of Contents
+- [[Overview](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#overview)](#overview)
+- [[Installation](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#installation)](#installation)
+- [[Configuration](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#configuration)](#configuration)
+- [[Authentication](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#authentication)](#authentication)
+- [[API Endpoints](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#api-endpoints)](#api-endpoints)
+- [[Metadata Format](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#metadata-format)](#metadata-format)
+- [[Error Handling](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#error-handling)](#error-handling)
+- [[Testing](https://claude.ai/chat/1a40cf0d-f76a-4d6b-bf00-b838d103aeb7#testing)](#testing)
 
 ## Overview
 
-Hyku 6 comes with WillowSword pre-installed and ready to use. All tenants can utilize WillowSword's SWORD V2 implementation for depositing and managing content, provided they have a valid API key. This document describes the SWORD V2 endpoints serviced by the willow_sword engine.
+WillowSword is a Ruby on Rails engine that implements the SWORD V2 protocol for Hyrax/Hyku applications. It enables programmatic deposit and management of digital repository content through a standardized API.
+
+### Key Features
+- Full SWORD V2 protocol support
+- Multiple packaging formats (SimpleZip, BagIt, Binary)
+- Work type configuration via headers
+- Admin Set and Collection management
+- Comprehensive metadata support
+- API key authentication
+
+## Installation
+
+### Add to Gemfile
+
+```ruby
+gem 'willow_sword', git: 'https://github.com/notch8/willow_sword.git'
+```
+
+### Bundle and Install
+
+```bash
+$ bundle install
+$ bundle exec rails generate willow_sword:install
+```
+
+This will:
+- Mount the engine routes at `/sword` and `/sword/v2`
+- Add API key migration for users
+- Create configuration initializer
+
+### Database Migration
+
+Run the generated migration to add API key support:
+
+```bash
+$ bundle exec rails db:migrate
+```
+
+## Configuration
+
+Configure WillowSword in `config/initializers/willow_sword.rb`:
+
+```ruby
+WillowSword.setup do |config|
+  # Service document title
+  config.title = 'Hyrax Sword V2 server'
+  
+  # Default collection for deposits
+  config.default_collection = {
+    id: 'default', 
+    title: ['Default collection']
+  }
+  
+  # Supported model types
+  config.collection_models = ['Collection']
+  config.work_models = ['Work']
+  config.file_set_models = ['FileSet']
+  
+  # Security settings
+  config.allow_only_permitted_attributes = true
+  config.authorize_request = true
+  
+  # XML crosswalk mappings
+  config.xml_mapping_create = 'DC'
+  config.xml_mapping_read = 'DC'
+  
+  # Default work type when none specified
+  config.default_work_model = 'GenericWork'
+end
+```
 
 ## Authentication
 
-All requests require an API key to be included in the headers:
-
-```
-Api-key: example-key-12345
-```
-
-Failure to provide a valid API key will result in a 403 Forbidden response.
-
 ### API Key Generation
 
-Currently, API keys can only be generated by developers with access to the Rails console. Here's how to generate an API key for a user:
+Generate API keys via Rails console:
 
 ```ruby
 require 'securerandom'
-u = User.find_by_email('hyku_user@instance.test')
-u.api_key = SecureRandom.uuid
-u.save!
+user = User.find_by_email('user@example.com')
+user.api_key = SecureRandom.uuid
+user.save!
+puts "API Key: #{user.api_key}"
 ```
 
-## Metadata Namespaces
+### Using Authentication
 
-The following metadata namespaces are used in SWORD responses:
-
-| Prefix  | Namespace URI                           | Description                                                         |
-| :------ | :-------------------------------------- | :------------------------------------------------------------------ |
-| dc      | http://purl.org/dc/elements/1.1/        | Dublin Core (DC) elements for broad compatibility.                  |
-| dcterms | http://purl.org/dc/terms/               | Dublin Core Terms (DC Terms), an extended set of metadata elements. |
-| h4cmeta | https://hykucommons.org/schema/metadata | Hyku Commons-specific metadata for descriptive elements.            |
-| h4csys  | https://hykucommons.org/schema/system   | Hyku Commons-specific system metadata (e.g., internal identifiers). |
-
-### Dublin Core vs. Dublin Core Terms
-
-Dublin Core Terms (dcterms) is a superset of the original Dublin Core (dc) metadata standard. While Hyrax/Hyku primarily uses DC Terms, the SWORD response also includes DC elements to support legacy clients that may only recognize the dc namespace whenever possible.
-
-For example:
-```xml
-<!-- This: -->
-<dc:title>A Test GenericWork</dc:title>
-
-<!-- Instead of this: -->
-<dcterms:title>A Test GenericWork</dcterms:title>
-```
-Including both ensures that clients working with older metadata standards can still interact with the system.
-
-### Example feed:
-```xml
-<feed dc="http://purl.org/dc/elements/1.1/" dcterms="http://purl.org/dc/terms/" h4cmeta="https://hykucommons.org/schema/metadata" h4csys="https://hykucommons.org/schema/system">
-  <title>A Test, For Documentation</title>
-  <content rel="src" href="https://demo.hykucommons.org/sword/collections/default/works/some-work-id-1234"/>
-  <link rel="edit" href="https://demo.hykucommons.org/sword/collections/default/works/some-work-id-1234/file_sets"/>
-  <entry>
-    <content rel="src" href="https://demo.hykucommons.org/sword/collections/default/works/some-work-id-1234/file_sets/some-file-set-id-1234"/>
-    <link rel="edit" href="https://demo.hykucommons.org/sword/collections/default/works/some-work-id-1234/file_sets/some-file-set-id-1234"/>
-  </entry>
-  <h4csys:id>some-work-id-1234</h4csys:id>
-  <h4csys:internal_resource>Image</h4csys:internal_resource>
-  <h4csys:created_at>2024-07-10 23:04:45 UTC</h4csys:created_at>
-  <h4csys:updated_at>2025-02-05 22:19:27 UTC</h4csys:updated_at>
-  <h4csys:new_record>false</h4csys:new_record>
-  <h4csys:date_modified>2025-02-03T23:30:24+00:00</h4csys:date_modified>
-  <h4csys:date_uploaded>2025-02-03T23:30:24+00:00</h4csys:date_uploaded>
-  <h4csys:depositor>admin@example.com</h4csys:depositor>
-  <h4csys:state>http://fedora.info/definitions/1/0/access/ObjState#active</h4csys:state>
-  <h4cmeta:embargo_id>some-embargo-id-1234</h4cmeta:embargo_id>
-  <h4cmeta:title>A Test</h4cmeta:title>
-  <h4cmeta:title>For Documentation</h4cmeta:title>
-  <h4cmeta:admin_set_id>some-admin-set-id-1234</h4cmeta:admin_set_id>
-  <h4cmeta:member_ids>some-file-set-id-1234</h4cmeta:member_ids>
-  <h4cmeta:based_near>https://sws.geonames.org/5391811/</h4cmeta:based_near>
-  <h4cmeta:contributor>Smith, Josh</h4cmeta:contributor>
-  <h4cmeta:creator>Smith, John</h4cmeta:creator>
-  <h4cmeta:date_created>2020-07-07</h4cmeta:date_created>
-  <h4cmeta:license>https://creativecommons.org/licenses/by-nc/4.0/</h4cmeta:license>
-  <h4cmeta:resource_type>Capstone Project</h4cmeta:resource_type>
-  <h4cmeta:rights_statement>http://rightsstatements.org/vocab/NoC-CR/1.0/</h4cmeta:rights_statement>
-  <h4cmeta:subject>WillowSword</h4cmeta:subject>
-  <h4cmeta:visibility_during_embargo>restricted</h4cmeta:visibility_during_embargo>
-  <h4cmeta:visibility_after_embargo>open</h4cmeta:visibility_after_embargo>
-  <h4cmeta:embargo_release_date>2027-10-04T00:00:00+00:00</h4cmeta:embargo_release_date>
-  <dc:title>A Test</dc:title>
-  <dc:title>For Documentation</dc:title>
-  <dcterms:abstract>This is the abstract, it's so short!</dcterms:abstract>
-  <dc:contributor>Smith, Josh</dc:contributor>
-  <dc:creator>Smith, John</dc:creator>
-  <dc:date>2020-07-07</dc:date>
-  <dcterms:license>https://creativecommons.org/licenses/by-nc/4.0/</dcterms:license>
-  <dc:type>Capstone Project</dc:type>
-  <dc:rights>http://rightsstatements.org/vocab/NoC-CR/1.0/</dc:rights>
-  <dc:subject>WillowSword</dc:subject>
-  <dcterms:modified>2025-02-03T23:30:24+00:00</dcterms:modified>
-  <dcterms:dateSubmitted>2025-02-03T23:30:24+00:00</dcterms:dateSubmitted>
-</feed>
-```
-
-## Admin Sets & Collections
-
-The service document will deliver `collection` elements representing both Admin Sets and Collections. The type child element will describe this with values of "AdminSet" and "Collection".
-
-Type | Description
--- | --
-AdminSet | Represents an Admin Set in Hyrax, used for policy and workflow control.
-Collection | Represents a Collection, created by end users to organize works.
-
-### Example feed
-```xml
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <title>A Collection</title>
-  <type>Collection</type>
-  <link rel="edit" href="https://demo.hykucommons.org/sword/collections/some-collection-id/works"/>
-  <entry>
-    <content rel="src" href="https://demo.hykucommons.org/sword/collections/some-collection-id/works/some-work-id"/>
-    <link rel="edit" href="https://demo.hykucommons.org/sword/collections/some-collection-id/works/some-work-id/file_sets"/>
-  </entry>
-</feed>
-```
-
-## Base URL
-
-Replace `https://demo.hykucommons.org` with your instance's base URL in all examples.
-
-## Work Type & Admin Set Configuration
-
-### Setting the Work Type
-
-To specify a work type when creating a new work, add the `Hyrax-Work-Model` header to your request:
-
-```
-Hyrax-Work-Model: Etd
-```
-
-You can pass either the standard name (e.g., `Etd`) or the resource name (e.g., `EtdResource`). The system will prioritize creating the Valkyrie version (`EtdResource`) when available.
-
-If this header is not included, the system will default to `GenericWorkResource`.
-
-### Setting the Admin Set
-
-There are two ways to specify the Admin Set for a new work:
-
-1. **Via URL (Recommended)**: Include the Admin Set ID in the URL path:
-   ```
-   https://demo.hykucommons.org/sword/collections/{admin_set_id}/works/
-   ```
-
-   Example:
-   ```bash
-   curl --request POST \
-     --url https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ \
-     --header 'Hyrax-Work-Model: Etd' \
-     --header 'Api-key: example-key-12345' \
-     --data-binary @metadata.xml
-   ```
-
-2. **Via Metadata XML (not in spec with SWORD)**: Include the Admin Set ID in the metadata XML:
-   ```xml
-   <admin_set_id>e01455cb-9877-4c28-aa1c-012caa000642</admin_set_id>
-   ```
-
-If the Admin Set ID is not provided through either method, or if an invalid ID is used, the system will default to the Default Admin Set.
-
-If the desire is to deposit into the default admin set then instead of an id, the string `default` can simply be used.
+Include the API key in request headers:
 
 ```bash
---url https://demo.hykucommons.org/sword/collections/default/works/
+curl --header 'Api-key: your-api-key-here' \
+     https://your-instance.edu/sword/v2/service_document
 ```
 
-**Note**: When depositing to a Collection (not an Admin Set), you should continue to use the collection ID in the metadata XML.
+## API Endpoints
 
-## Response Format
+### Base URLs
 
-When creating a work, the response includes the work ID and file set IDs:
+- Legacy: `https://your-instance.edu/sword/`
+- V2: `https://your-instance.edu/sword/v2/`
 
-```xml
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <title>Molecular Mechanisms Controlling Immunity, Fertility, and Longevity</title>
-  <content rel="src" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9"/>
-  <link rel="edit" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9/file_sets"/>
-  <entry>
-    <content rel="src" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9/file_sets/c7426a7f-def1-481d-abf3-dcd54b5c9ef2"/>
-    <link rel="edit" href="https://demo.hykucommons.org/sword/collections/e01455cb-9877-4c28-aa1c-012caa000642/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9/file_sets/c7426a7f-def1-481d-abf3-dcd54b5c9ef2"/>
-  </entry>
-  <!-- Additional file entries may be listed here -->
-</feed>
-```
+### Service Discovery
 
-## Endpoints
+#### Get Service Document
+**Endpoint**: `GET /sword/v2/service_document`
 
-### 1. Get Service Document
+Returns available collections and accepted package formats.
 
-Retrieves the SWORD service document describing available collections and accepted package formats.
-
-**Request:**
 ```bash
 curl --request GET \
-  --url https://demo.hykucommons.org/sword/service_document \
-  --header 'Content-Type: application/xml' \
+  --url https://demo.hykucommons.org/sword/v2/service_document \
   --header 'Api-key: example-key-12345'
 ```
 
-### 2. Get Collection
+**Response**: XML document listing collections with their capabilities
 
-Returns a list of works in the specified collection.
+### Collection Operations
 
-**Request:**
+#### List Collection Contents
+**Endpoint**: `GET /sword/v2/collections/{collection_id}`
+
 ```bash
 curl --request GET \
-  --url https://demo.hykucommons.org/sword/collections/example-collection-id-12345 \
-  --header 'Content-Type: application/xml' \
+  --url https://demo.hykucommons.org/sword/v2/collections/collection-123 \
   --header 'Api-key: example-key-12345'
 ```
 
-### 3. Add New Work (Metadata Only)
+### Work Operations
 
-There are two methods to create a new work with metadata only:
+#### Create Work (Metadata Only)
 
-#### a. Binary Data Method
+**Endpoint**: `POST /sword/v2/collections/{admin_set_id}/works`
 
-**Request:**
+**Headers**:
+- `Hyrax-Work-Model`: Specify work type (e.g., `Etd`, `GenericWork`)
+- `On-Behalf-Of`: Deposit on behalf of another user
+- `In-Progress`: `true`/`false` - whether work is complete
+
+**Binary Method**:
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
   --header 'Content-Disposition: attachment; filename=metadata.xml' \
   --header 'Content-Type: application/xml' \
-  --header 'In-Progress: false' \
-  --header 'On-Behalf-Of: admin@example.com' \
   --header 'Packaging: application/atom+xml;type=entry' \
   --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
-  --data-binary @dc.xml
+  --data-binary @metadata.xml
 ```
 
-#### b. Form Data Method
-
-**Request:**
+**Form Data Method**:
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works \
-  --header 'In-Progress: false' \
-  --header 'On-Behalf-Of: admin@example.com' \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
   --header 'Hyrax-Work-Model: Etd' \
   --header 'Api-key: example-key-12345' \
-  -F metadata=@dc.xml
+  -F metadata=@metadata.xml
 ```
 
-### 4. Add New Work with Files
+#### Create Work with Files
 
-Several methods are available for adding works with associated files:
-
-#### a. Zip File Method (Binary)
-
-**Request:**
+**SimpleZip Package**:
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
-  --header 'Content-Disposition: attachment; filename=testPackage.zip' \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
+  --header 'Content-Disposition: attachment; filename=package.zip' \
   --header 'Content-Type: application/zip' \
-  --header 'In-Progress: false' \
-  --header 'On-Behalf-Of: admin@example.com' \
-  --header 'Packaging: http://purl.org/net/sword/package/BagIt' \
-  --header 'Hyrax-Work-Model: Etd' \
+  --header 'Packaging: http://purl.org/net/sword/package/SimpleZip' \
   --header 'Api-key: example-key-12345' \
-  --data-binary @testPackage.zip
+  --data-binary @package.zip
 ```
 
-#### b. Form Data Method with Separate Metadata
-
-**Request:**
+**BagIt Package**:
 ```bash
 curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
-  --header 'In-Progress: false' \
-  --header 'On-Behalf-Of: admin@example.com' \
-  --header 'Hyrax-Work-Model: Etd' \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
+  --header 'Content-Disposition: attachment; filename=bagit.zip' \
+  --header 'Content-Type: application/zip' \
+  --header 'Packaging: http://purl.org/net/sword/package/BagIt' \
+  --header 'Content-MD5: calculated-md5-hash' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @bagit.zip
+```
+
+**Separate Metadata and Payload**:
+```bash
+curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/collections/admin-set-123/works \
   --header 'Api-key: example-key-12345' \
   -F metadata=@metadata.xml \
-  -F payload=@testPackage.zip
+  -F payload=@files.zip
 ```
 
-#### c. Form Data Method with Combined Package
+#### Retrieve Work
+**Endpoint**: `GET /sword/v2/works/{work_id}`
 
-**Request:**
-```bash
-curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
-  --header 'In-Progress: false' \
-  --header 'On-Behalf-Of: admin@example.com' \
-  --header 'Hyrax-Work-Model: Etd' \
-  --header 'Api-key: example-key-12345' \
-  -F payload=@testPackage.zip
-```
-
-### 5. BagIt Package Support
-
-The API supports BagIt-formatted packages:
-
-**Request:**
-```bash
-curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/example-admin-set-id-12345/works/ \
-  --header 'Content-Disposition: attachment; filename=testPackage1InBagit.zip' \
-  --header 'Content-MD5: example-md5-12345' \
-  --header 'Content-Type: application/zip' \
-  --header 'Packaging: http://purl.org/net/sword/package/BagIt' \
-  --header 'Hyrax-Work-Model: Etd' \
-  --header 'Api-key: example-key-12345' \
-  --data-binary @testPackageInBagit.zip
-```
-
-### 6. Retrieve Work Information
-
-**Request:**
 ```bash
 curl --request GET \
-  --url https://demo.hykucommons.org/sword/collections/default/works/example-work-id-12345 \
+  --url https://demo.hykucommons.org/sword/v2/works/work-123 \
   --header 'Api-key: example-key-12345'
 ```
-
-### 7. File Operations
-
-#### Get File Metadata
-
-**Request:**
-```bash
-curl --request GET \
-  --url https://demo.hykucommons.org/sword/collections/default/works/example-work-id-12345/file_sets/example-file-set-id-12345 \
-  --header 'Api-key: example-key-12345'
-```
-
-#### Add File to Existing Work
-
-**Request:**
-```bash
-curl --request POST \
-  --url https://demo.hykucommons.org/sword/collections/default/works/example-work-id-12345/file_sets/ \
-  --header 'Content-Disposition: attachment; filename=example.pdf' \
-  --header 'Content-MD5: example-md5-12345' \
-  --header 'Content-Type: application/pdf' \
-  --header 'In-Progress: false' \
-  --header 'On-Behalf-Of: admin@example.com' \
-  --header 'Packaging: http://purl.org/net/sword/package/Binary' \
-  --header 'Api-key: example-key-12345' \
-  --data-binary @example.pdf
-```
-
-### 8. Update Operations
 
 #### Update Work Metadata
+**Endpoint**: `PUT /sword/v2/works/{work_id}`
 
-**Request:**
 ```bash
 curl --request PUT \
-  --url https://demo.hykucommons.org/sword/collections/default/works/example-work-id-12345/ \
-  --header 'Content-Disposition: attachment; filename=metadata.xml' \
+  --url https://demo.hykucommons.org/sword/v2/works/work-123 \
   --header 'Content-Type: application/xml' \
   --header 'Packaging: application/atom+xml;type=entry' \
   --header 'Api-key: example-key-12345' \
-  --data-binary @dc.xml
+  --data-binary @updated_metadata.xml
 ```
 
-#### Update File Metadata
+### FileSet Operations
 
-**Request:**
+#### Add File to Work
+**Endpoint**: `POST /sword/v2/works/{work_id}/file_sets`
+
+```bash
+curl --request POST \
+  --url https://demo.hykucommons.org/sword/v2/works/work-123/file_sets \
+  --header 'Content-Disposition: attachment; filename=document.pdf' \
+  --header 'Content-Type: application/pdf' \
+  --header 'Content-MD5: calculated-md5-hash' \
+  --header 'Packaging: http://purl.org/net/sword/package/Binary' \
+  --header 'Api-key: example-key-12345' \
+  --data-binary @document.pdf
+```
+
+#### Retrieve FileSet
+**Endpoint**: `GET /sword/v2/file_sets/{file_set_id}`
+
+```bash
+curl --request GET \
+  --url https://demo.hykucommons.org/sword/v2/file_sets/file-set-123 \
+  --header 'Api-key: example-key-12345'
+```
+
+#### Update FileSet Metadata
+**Endpoint**: `PUT /sword/v2/file_sets/{file_set_id}`
+
 ```bash
 curl --request PUT \
-  --url https://demo.hykucommons.org/sword/collections/default/works/example-work-id-12345/file_sets/example-file-set-id-12345 \
-  --header 'Content-Disposition: attachment; filename=metadata.xml' \
+  --url https://demo.hykucommons.org/sword/v2/file_sets/file-set-123 \
   --header 'Content-Type: application/xml' \
-  --header 'Packaging: application/atom+xml;type=entry' \
   --header 'Api-key: example-key-12345' \
-  --data-binary @dc.xml
+  --data-binary @file_metadata.xml
 ```
 
-## Testing
+## Metadata Format
 
-A set of test files is available for validating your implementation:
-[swordv2_test_files.zip](https://github.com/scientist-softserv/palni-palci/files/15228815/swordv2_test_files.zip)
+### Namespaces
 
-## Example XML
+| Prefix | URI | Description |
+|--------|-----|-------------|
+| dc | http://purl.org/dc/elements/1.1/ | Dublin Core elements |
+| dcterms | http://purl.org/dc/terms/ | Dublin Core Terms |
+| h4cmeta | https://hykucommons.org/schema/metadata | Hyku-specific metadata |
+| h4csys | https://hykucommons.org/schema/system | System metadata |
+
+### Example Metadata XML
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <metadata>
-  <title>Test Record</title>
-  <creator>Hyku User</creator>
-  <subject>Sword</subject>
-  <subject>Implementation</subject>
-  <description>This is a test dc record to test</description>
-  <publisher>PALNI-PALCI</publisher>
-  <contributor>Notch8</contributor>
-  <created>29/05/2018</created>
-  <source>https://www.hykucommons.org/</source>
+  <!-- Basic descriptive metadata -->
+  <title>Research Data Repository Implementation</title>
+  <creator>Smith, Jane</creator>
+  <creator>Doe, John</creator>
+  <subject>Digital Preservation</subject>
+  <subject>Repository Systems</subject>
+  <description>A comprehensive study on implementing institutional repositories</description>
+  <publisher>University Library</publisher>
+  <contributor>Research Team</contributor>
+  <created>2025-09-15</created>
+  <source>https://repository.example.edu/</source>
   <language>English</language>
+  
+  <!-- Rights and licensing -->
   <rights_statement>http://rightsstatements.org/vocab/InC/1.0/</rights_statement>
+  <license>https://creativecommons.org/licenses/by-nc/4.0/</license>
+  
+  <!-- Classification -->
   <resource_type>Article</resource_type>
-  <keyword>Test</keyword>
-  <keyword>Another</keyword>
+  <keyword>Digital Libraries</keyword>
+  <keyword>Metadata Standards</keyword>
+  
+  <!-- Access control - Embargo -->
+  <visibility>embargo</visibility>
+  <visibility_during_embargo>restricted</visibility_during_embargo>
+  <embargo_release_date>2026-12-31T00:00:00+00:00</embargo_release_date>
+  <visibility_after_embargo>open</visibility_after_embargo>
+  
+  <!-- Access control - Lease -->
   <visibility>lease</visibility>
-  <visibility_during_lease>authenticated</visibility_during_lease>
-  <lease_expiration_date>2024-05-31</lease_expiration_date>
-  <visibility_after_lease>restricted</visibility_after_lease>
-  <!-- if no admin set id is specified, it will fallback to the Default Admin Set -->
-  <admin_set_id>some-admin-set-id</admin_set_id>
+  <visibility_during_lease>open</visibility_during_lease>
+  <lease_expiration_date>2026-06-30T00:00:00+00:00</lease_expiration_date>
+  <visibility_after_lease>authenticated</visibility_after_lease>
+  
+  <!-- Administrative metadata -->
+  <admin_set_id>admin-set-123</admin_set_id>
+  <collection_id>collection-456</collection_id>
+  
+  <!-- Work type (alternative to header) -->
+  <internal_resource>Monograph</internal_resource>
 </metadata>
 ```
 
+### Work Types
+
+Specify work types either via header or metadata:
+
+**Via Header**:
+```bash
+--header 'Hyrax-Work-Model: Etd'
+```
+
+**Via Metadata**:
+```xml
+<internal_resource>EtdResource</internal_resource>
+```
+
+Common work types:
+- `GenericWork` / `GenericWorkResource` (default)
+- `Etd` / `EtdResource`
+- `Monograph` / `MonographResource`
+- `Image` / `ImageResource`
+
+### Admin Sets vs Collections
+
+| Type | Purpose | How to Specify |
+|------|---------|----------------|
+| AdminSet | Policy and workflow control | Use in URL path or `<admin_set_id>` |
+| Collection | User organization of works | Use `<collection_id>` in metadata |
+
+**Using Default Admin Set**:
+```bash
+--url https://demo.hykucommons.org/sword/v2/collections/default/works
+```
+
+**Using Specific Admin Set**:
+```bash
+--url https://demo.hykucommons.org/sword/v2/collections/e01455cb-9877-4c28-aa1c/012caa000642/works
+```
+
+## Package Formats
+
+### SimpleZip
+Basic ZIP file containing files and optional metadata.xml
+
+**Structure**:
+```
+package.zip
+├── file1.pdf
+├── file2.jpg
+└── metadata.xml (optional)
+```
+
+### BagIt
+Standardized format for digital preservation.
+
+**Structure**:
+```
+bagit.zip
+├── bag-info.txt
+├── bagit.txt
+├── manifest-md5.txt
+├── data/
+│   ├── file1.pdf
+│   ├── file2.jpg
+│   └── metadata/
+│       └── metadata.xml
+└── tagmanifest-md5.txt
+```
+
+### Binary
+Single file upload without packaging.
+
+```bash
+--header 'Packaging: http://purl.org/net/sword/package/Binary'
+```
+
+## Response Format
+
+### Successful Work Creation
+
+```xml
+<?xml version="1.0"?>
+<entry xmlns="http://www.w3.org/2005/Atom" 
+       xmlns:dc="http://purl.org/dc/elements/1.1/"
+       xmlns:h4cmeta="https://hykucommons.org/schema/metadata"
+       xmlns:h4csys="https://hykucommons.org/schema/system">
+  <id>ddb7aef4-ef23-4cdb-a777-78d3f35126d9</id>
+  <title>Research Data Repository Implementation</title>
+  <updated>2025-09-19T10:30:45Z</updated>
+  <author>
+    <name>Smith, Jane</name>
+  </author>
+  <summary>A comprehensive study on implementing institutional repositories</summary>
+  <content type="text/html" 
+           src="https://demo.hykucommons.org/concern/monographs/ddb7aef4-ef23-4cdb-a777-78d3f35126d9"/>
+  <link rel="edit" 
+        href="https://demo.hykucommons.org/sword/v2/works/ddb7aef4-ef23-4cdb-a777-78d3f35126d9"/>
+  <link rel="edit-media" 
+        href="https://demo.hykucommons.org/sword/v2/file_sets/c7426a7f-def1-481d-abf3-dcd54b5c9ef2"/>
+  
+  <!-- System metadata -->
+  <h4csys:internal_resource>Monograph</h4csys:internal_resource>
+  <h4csys:created_at>2025-09-19 10:30:45 UTC</h4csys:created_at>
+  <h4csys:depositor>admin@example.com</h4csys:depositor>
+  
+  <!-- Work metadata -->
+  <dc:creator>Smith, Jane</dc:creator>
+  <dc:subject>Digital Preservation</dc:subject>
+  <dcterms:abstract>A comprehensive study on implementing institutional repositories</dcterms:abstract>
+  <h4cmeta:admin_set_id>e01455cb-9877-4c28-aa1c-012caa000642</h4cmeta:admin_set_id>
+</entry>
+```
+
+## Error Handling
+
+### Error Response Format
+
+```xml
+<?xml version="1.0"?>
+<error xmlns="http://purl.org/net/sword/error/">
+  <title>Bad Request</title>
+  <summary>Invalid metadata format</summary>
+  <sword:treatment>processing failed</sword:treatment>
+  <generator uri="https://demo.hykucommons.org/" version="2.0"/>
+</error>
+```
+
+### Error Types
+
+| Error | IRI | HTTP Code | Description |
+|-------|-----|-----------|-------------|
+| ErrorContent | http://purl.org/net/sword/error/ErrorContent | 415 | Unsupported media type |
+| ErrorChecksumMismatch | http://purl.org/net/sword/error/ErrorChecksumMismatch | 412 | MD5 checksum mismatch |
+| ErrorBadRequest | http://purl.org/net/sword/error/ErrorBadRequest | 400 | Malformed request |
+| TargetOwnerUnknown | http://purl.org/net/sword/error/TargetOwnerUnknown | 403 | Unknown On-Behalf-Of user |
+| MediationNotAllowed | http://purl.org/net/sword/error/MediationNotAllowed | 412 | Mediation not permitted |
+| MethodNotAllowed | http://purl.org/net/sword/error/MethodNotAllowed | 405 | HTTP method not supported |
+| MaxUploadSizeExceeded | http://purl.org/net/sword/error/MaxUploadSizeExceeded | 413 | File too large |
+| ErrorUnprocessableEntity | http://purl.org/net/sword/error/ErrorUnprocessableEntity | 422 | Cannot process entity |
+
+### Common Error Scenarios
+
+**Invalid API Key**:
+```
+HTTP/1.1 403 Forbidden
+```
+
+**Missing Required Metadata**:
+```xml
+<error>
+  <title>Bad Request</title>
+  <summary>Title is required</summary>
+</error>
+```
+
+**Invalid Work Type**:
+```xml
+<error>
+  <title>Bad Request</title>
+  <summary>Unknown work model: InvalidType</summary>
+</error>
+```
+
+## Testing
+
+### Test Suite
+
+Run the test suite:
+
+```bash
+# Unit tests
+bundle exec rspec
+
+# Request specs with Docker
+docker compose up -d
+bundle exec rspec spec/request/
+```
+
+### Test Files
+
+Download test files for implementation validation:
+[[swordv2_test_files.zip](https://github.com/scientist-softserv/palni-palci/files/15228815/swordv2_test_files.zip)](https://github.com/scientist-softserv/palni-palci/files/15228815/swordv2_test_files.zip)
+
+### Manual Testing
+
+**Test Service Document**:
+```bash
+curl -i --header 'Api-key: test-key' \
+     https://localhost:3000/sword/v2/service_document
+```
+
+**Test Simple Deposit**:
+```bash
+curl -i --request POST \
+     --header 'Api-key: test-key' \
+     --header 'Content-Type: application/xml' \
+     -F metadata=@test_metadata.xml \
+     https://localhost:3000/sword/v2/collections/default/works
+```
+
+## Troubleshooting
+
+### Platform Errors
+If encountering platform errors with Docker:
+
+```yaml
+services:
+  web:
+    platform: linux/amd64
+```
+
+### Debugging API Calls
+Enable verbose output:
+
+```bash
+curl -v --header 'Api-key: test-key' ...
+```
+
+### Rails Console Access
+Inspect works and collections:
+
+```ruby
+# Find work
+work = Hyrax.query_service.find_by(id: 'work-123')
+
+# Check admin set
+admin_set = Hyrax.query_service.find_by(id: work.admin_set_id)
+
+# List file sets
+file_sets = work.member_ids.map { |id| Hyrax.query_service.find_by(id: id) }
+```
+
+## Migration from ActiveFedora
+
+This fork requires Valkyrie resources. Key changes:
+
+1. **Resource Classes**: Use `MonographResource` instead of `Monograph`
+2. **Queries**: Use `Hyrax.query_service` instead of ActiveFedora queries
+3. **Persistence**: Use `Hyrax.persister` for saving
+4. **Indexing**: Use `Hyrax.index_adapter` for Solr updates
+
+## Support
+
+- **GitHub Issues**: https://github.com/notch8/willow_sword/issues
+- **Original Documentation**: https://github.com/CottageLabs/willow_sword/wiki
+
+## License
+
+This gem is available as open source under the terms of the [[MIT License](http://opensource.org/licenses/MIT)](http://opensource.org/licenses/MIT).
+
 ## Acknowledgments
 
-This implementation is based on the original WillowSword gem created by Cottage Labs [CottageLabs/willow_sword](https://github.com/CottageLabs/willow_sword). The fork was necessary to modernize the gem for compatibility with Hyrax's Valkyrie resources, moving away from the previous ActiveFedora implementation.
+Based on the original WillowSword gem by Cottage Labs. This fork modernizes the gem for Valkyrie-based Hyrax implementations.
