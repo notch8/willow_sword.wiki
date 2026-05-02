@@ -4,7 +4,7 @@ Welcome to the Notch8 willow_sword fork wiki! For the full legacy documentation,
 
 **NOTE:** This fork only supports Valkyrized Hyrax (and Hyku, which is the primary host) implementations.
 
-> **Two API surfaces.** This page documents the **current** SWORDv2 API mounted under `/sword/v2/`. The earlier non-namespaced routes (`/sword/collections/...`) still exist and are documented in [`wiki_v2(v1).md`](./wiki_v2%28v1%29.md). New integrations should target `/sword/v2/`. The legacy v1 page is preserved for clients that haven't migrated yet.
+> **Two API surfaces.** This page documents the **current** SWORDv2 API mounted under `/sword/v2/`. The earlier non-namespaced routes (`/sword/collections/...`) still exist and are documented in [`V2 Legacy`](https://github.com/notch8/willow_sword/wiki/V2-Legacy). New integrations should target `/sword/v2/`. The legacy v1 page is preserved for clients that haven't migrated yet.
 
 # Hyku's SWORD V2 API Documentation (`/sword/v2/`)
 
