@@ -579,6 +579,139 @@ Update body:
 
 **Response (`200 OK`):** updated Atom entry with the new fields under `h4cmeta:`. Changing `<visibility>` to `open` on an embargoed/leased file set clears the embargo / lease on that file set; the parent work's visibility is unaffected.
 
+---
+
+### 9. Chunked File Set Uploads
+
+For files larger than what a single request can deliver (proxy/CDN limits, flaky networks, very large bags), willow_sword supports a resumable, chunked upload flow on the file-set endpoint. Defaults: 90 MB per chunk, 2 GB per total upload (see [Configuration](#configuration) to tune).
+
+The flow has three stages:
+
+1. **Stage** — `POST /sword/v2/works/:work_id/file_sets` with `In-Progress: true` and metadata only. The server allocates a staging ID and returns `201 Created` with a staging status entry.
+2. **Upload** — `PUT /sword/v2/file_sets/:staging_id` once per chunk with a `Content-Range` header. Use `In-Progress: true` for intermediate chunks, `In-Progress: false` on the final chunk.
+3. **Finalize** — On receipt of the last chunk with `In-Progress: false`, the server assembles the payload, verifies the optional `Content-MD5`, attaches the file set to the work, and returns `201 Created` with the file set's Atom entry.
+
+Until finalize, `:staging_id` is **not** a Hyrax file set ID — it's only valid against the chunked-upload endpoints. After finalize, the response carries the real file set ID under `<atom:id>`.
+
+#### Step 1 — Stage the upload
+
+```bash
+curl --request POST \
+  --url https://dev-hyku.localhost.direct/sword/v2/works/work-123/file_sets \
+  --header 'Api-key: example-key-12345' \
+  --header 'Content-Type: application/xml' \
+  --header 'Content-Disposition: attachment; filename=large-bag.zip' \
+  --header 'Content-MD5: 9e107d9d372bb6826bd81d3542a419d6' \
+  --header 'In-Progress: true' \
+  --data '<metadata><title>Large Bag</title></metadata>'
+```
+
+`Content-MD5` is optional. When supplied, it's checked against the assembled payload on finalize; a mismatch aborts the deposit with `412 ErrorChecksumMismatch`.
+
+**Response (`201 Created`):**
+
+```xml
+<entry xmlns="http://www.w3.org/2005/Atom"
+       xmlns:sword="http://purl.org/net/sword/"
+       xmlns:ws="https://github.com/notch8/willow_sword/ns#">
+  <id>3c5b2f9d-8e21-4a7c-9b88-f0e1aaaa1111</id>
+  <title>large-bag.zip</title>
+  <summary>Staged deposit (awaiting_upload)</summary>
+  <link rel="edit" href="https://dev-hyku.localhost.direct/sword/v2/file_sets/3c5b2f9d-8e21-4a7c-9b88-f0e1aaaa1111"/>
+  <sword:treatment>Deposit awaiting upload</sword:treatment>
+  <ws:bytes_received>0</ws:bytes_received>
+  <ws:filename>large-bag.zip</ws:filename>
+  <ws:status>awaiting_upload</ws:status>
+</entry>
+```
+
+The `<atom:id>` value is the staging ID. Use it for every subsequent PUT and any GETs during the upload.
+
+#### Step 2 — Upload chunks
+
+Each chunk goes to the staging URL with a `Content-Range` header. The format is `bytes <start>-<end>/<total>`, zero-indexed and inclusive on both ends. Use `*` instead of `<total>` if the total size isn't known up front (streamed source).
+
+Intermediate chunk:
+
+```bash
+curl --request PUT \
+  --url https://dev-hyku.localhost.direct/sword/v2/file_sets/3c5b2f9d-8e21-4a7c-9b88-f0e1aaaa1111 \
+  --header 'Api-key: example-key-12345' \
+  --header 'Content-Type: application/octet-stream' \
+  --header 'Content-Range: bytes 0-94371839/188743680' \
+  --header 'In-Progress: true' \
+  --data-binary @chunk-001.bin
+```
+
+**Response (`200 OK`):** staging status with `<ws:status>in_progress</ws:status>` and the cumulative `<ws:bytes_received>`. Chunks must arrive **in order** — `range_start` of chunk N+1 must equal `bytes_received` after chunk N. Out-of-order PUTs return `409` (see error table below).
+
+Final chunk:
+
+```bash
+curl --request PUT \
+  --url https://dev-hyku.localhost.direct/sword/v2/file_sets/3c5b2f9d-8e21-4a7c-9b88-f0e1aaaa1111 \
+  --header 'Api-key: example-key-12345' \
+  --header 'Content-Type: application/octet-stream' \
+  --header 'Content-Range: bytes 94371840-188743679/188743680' \
+  --header 'In-Progress: false' \
+  --data-binary @chunk-002.bin
+```
+
+**Response (`201 Created`):** the assembled file set's Atom entry, identical in shape to a normal [Add a File Set](#6-add-a-file-set-to-a-work) response. The staging directory is removed after a successful finalize. The file set inherits the parent work's visibility (embargo / lease state included).
+
+#### Step 3 — Check upload progress
+
+`GET /sword/v2/file_sets/:staging_id` returns the staging status entry shown in Step 1 with updated `<ws:bytes_received>` and `<ws:status>` (`awaiting_upload`, `in_progress`, `complete`, or `checksum_failed`). After finalize, the same path resolves to the real file set and returns its Atom entry instead.
+
+```bash
+curl --request GET \
+  --url https://dev-hyku.localhost.direct/sword/v2/file_sets/3c5b2f9d-8e21-4a7c-9b88-f0e1aaaa1111 \
+  --header 'Api-key: example-key-12345'
+```
+
+#### Resuming an interrupted upload
+
+If a PUT fails mid-stream, re-GET the staging entry and resume from `<ws:bytes_received>` — that value is the next byte the server expects. Re-sending an already-accepted range returns `409` (`chunk_sequence_error`).
+
+#### Streamed uploads (unknown total size)
+
+When the total size isn't known up front, use `*` in place of the total in every `Content-Range`. The final chunk still needs `In-Progress: false`; the server treats the cumulative bytes as the total at that point.
+
+```
+Content-Range: bytes 0-94371839/*
+Content-Range: bytes 94371840-188743679/*   # final chunk + In-Progress: false
+```
+
+If a `Content-MD5` was supplied at staging, the assembled payload is still checked against it.
+
+#### Cancelling a staging entry
+
+There's no dedicated DELETE endpoint. Stop sending chunks and the staging directory will be reaped by `WillowSword::CleanupStaleUploadsJob` once `config.chunked_upload_expiry` (default 24 hours) elapses. Schedule the job from the host app (e.g. via `whenever` or `sidekiq-cron`).
+
+#### Chunked-upload error table
+
+| Condition | HTTP code | SWORD IRI |
+| --- | --- | --- |
+| Missing/malformed `Content-Range` | `400` | `ErrorBadRequest` |
+| Chunk arrives out of order | `409` | `ErrorBadRequest` |
+| Body size doesn't match `Content-Range` | `400` | `ErrorBadRequest` |
+| Chunk larger than `config.max_chunk_size` | `413` | `MaxUploadSizeExceeded` |
+| Total exceeds `config.max_total_upload_size` | `413` | `MaxUploadSizeExceeded` |
+| `In-Progress: false` before all bytes received | `409` | `ErrorBadRequest` |
+| Staging ID not found (already finalized, reaped, or wrong) | `404` | `ErrorBadRequest` |
+| Final-checksum mismatch on `Content-MD5` | `412` | `ErrorChecksumMismatch` |
+
+#### Legacy v1 chunked uploads
+
+The same workflow is supported on the legacy nested routes for clients that haven't migrated:
+
+- Stage: `POST /sword/collections/:collection_id/works/:work_id/file_sets` with `In-Progress: true`
+- Upload chunks: `PUT /sword/collections/:collection_id/works/:work_id/file_sets/:staging_id`
+
+Response shape on v1 is an Atom `<feed>` rather than an `<entry>` (see [V2 Legacy](https://github.com/notch8/willow_sword/wiki/V2-Legacy)). New integrations should target `/sword/v2/`.
+
+---
+
 ## Package Formats
 
 ### SimpleZip
